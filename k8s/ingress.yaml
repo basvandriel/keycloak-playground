@@ -21,9 +21,10 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: keycloak
+                # Service created by the keycloakx Helm chart.
+                name: keycloak-http
                 port:
-                  name: http
+                  number: 80
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -58,6 +59,12 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: protected-oauth2
+  annotations:
+    # oauth2-proxy sets a large session cookie during /oauth2/callback; the
+    # default 4k response-header buffer makes ingress-nginx return 502.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    nginx.ingress.kubernetes.io/proxy-buffers-number: "8"
+    nginx.ingress.kubernetes.io/proxy-busy-buffers-size: "32k"
 spec:
   ingressClassName: nginx
   rules:

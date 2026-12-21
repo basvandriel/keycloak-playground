@@ -1,26 +1,42 @@
 #!/usr/bin/env bash
-# Ensure the ingress-nginx controller is installed and ready. Everything in the
-# playground is exposed through a single ingress-nginx controller on port 80.
+# Ensure a single ingress-nginx controller is installed and ready.
+#
+# If no controller is present, install the official ingress-nginx Helm chart
+# (chart 4.15.1 ships controller v1.15.1, pinned by digest). An existing
+# installation - for example the upstream static manifest - is reused as-is.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${INGRESS_NGINX_VERSION:-controller-v1.15.1}"
+CHART_VERSION="${INGRESS_NGINX_CHART_VERSION:-4.15.1}"
+RELEASE="${INGRESS_NGINX_RELEASE:-ingress-nginx}"
+INGRESS_NAMESPACE="${INGRESS_NGINX_NAMESPACE:-ingress-nginx}"
 KUBECTL="${KUBECTL:-kubectl}"
-MANIFEST_URL="https://raw.githubusercontent.com/kubernetes/ingress-nginx/${VERSION}/deploy/static/provider/cloud/deploy.yaml"
-CACHE_DIR="${ROOT}/.cache"
-CACHE_FILE="${CACHE_DIR}/ingress-nginx-${VERSION}.yaml"
+HELM="${HELM:-helm}"
+CHART_DIR="${ROOT}/.cache/charts"
+CHART_FILE="${CHART_DIR}/ingress-nginx-${CHART_VERSION}.tgz"
 
-if "${KUBECTL}" -n ingress-nginx get deployment ingress-nginx-controller >/dev/null 2>&1; then
+if "${KUBECTL}" -n "${INGRESS_NAMESPACE}" get deployment "${RELEASE}-controller" >/dev/null 2>&1; then
   echo "==> ingress-nginx controller already exists"
 else
-  echo "==> Installing ingress-nginx ${VERSION}"
-  mkdir -p "${CACHE_DIR}"
-  if [[ ! -s "${CACHE_FILE}" ]]; then
-    curl -fsSL "${MANIFEST_URL}" -o "${CACHE_FILE}.tmp"
-    mv "${CACHE_FILE}.tmp" "${CACHE_FILE}"
+  if ! command -v "${HELM}" >/dev/null 2>&1; then
+    echo "error: '${HELM}' is required to install the ingress-nginx Helm chart." >&2
+    exit 1
   fi
-  "${KUBECTL}" apply -f "${CACHE_FILE}"
+  echo "==> Installing ingress-nginx chart ${CHART_VERSION} with Helm"
+  mkdir -p "${CHART_DIR}"
+  if [[ ! -s "${CHART_FILE}" ]]; then
+    "${HELM}" pull ingress-nginx \
+      --repo https://kubernetes.github.io/ingress-nginx \
+      --version "${CHART_VERSION}" \
+      --destination "${CHART_DIR}" >/dev/null
+  fi
+  # The chart creates the IngressClass "nginx" (not default) and a LoadBalancer
+  # Service, which Docker Desktop publishes on localhost ports 80/443.
+  "${HELM}" upgrade --install "${RELEASE}" "${CHART_FILE}" \
+    --namespace "${INGRESS_NAMESPACE}" \
+    --create-namespace \
+    --timeout 5m
 fi
 
 echo "==> Waiting for ingress-nginx controller to be ready"
-"${KUBECTL}" -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=180s
+"${KUBECTL}" -n "${INGRESS_NAMESPACE}" rollout status deployment/"${RELEASE}-controller" --timeout=180s

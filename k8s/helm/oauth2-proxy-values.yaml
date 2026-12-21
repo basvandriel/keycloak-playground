@@ -1,0 +1,97 @@
+# Helm values for oauth2-proxy, installed with the official oauth2-proxy chart
+# (chart version pinned in scripts/deploy.sh, matching app version 7.15.6).
+#
+# oauth2-proxy protects http://protected.localhost. It uses Keycloak as an OIDC
+# provider with PKCE (S256).
+#
+# Keycloak advertises its public issuer (http://keycloak.localhost), which pods
+# cannot resolve (`.localhost` resolves to 127.0.0.1 inside a pod). OIDC
+# discovery is therefore skipped and endpoints are given explicitly:
+#   - browser-facing login:  public keycloak.localhost URL (browser redirects)
+#   - back-channel token/JWKS: in-cluster keycloak-http Service
+# Issuer verification stays enabled: the ID token `iss` must equal
+# http://keycloak.localhost/realms/playground.
+fullnameOverride: oauth2-proxy
+
+image:
+  # The chart prepends quay.io automatically.
+  repository: oauth2-proxy/oauth2-proxy
+  tag: "v7.15.6"
+  pullPolicy: IfNotPresent
+
+# Configure entirely through flags and environment variables. Setting
+# forceLegacyConfig=false with alphaConfig disabled puts the chart in
+# "no-config" mode: no generated oauth2_proxy.cfg is mounted.
+config:
+  forceLegacyConfig: false
+  requiredSecretKeys: []
+
+# Secrets are read from the Secret created by Kustomize instead of a
+# chart-managed Secret.
+proxyVarsAsSecrets: false
+
+metrics:
+  enabled: false
+
+extraArgs:
+  provider: keycloak-oidc
+  oidc-issuer-url: http://keycloak.localhost/realms/playground
+  skip-oidc-discovery: "true"
+  login-url: http://keycloak.localhost/realms/playground/protocol/openid-connect/auth
+  redeem-url: http://keycloak-http.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/token
+  oidc-jwks-url: http://keycloak-http.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+  client-id: oauth2-proxy
+  redirect-url: http://protected.localhost/oauth2/callback
+  scope: openid profile email
+  email-domain: "*"
+  code-challenge-method: S256
+  reverse-proxy: "true"
+  set-xauthrequest: "true"
+  pass-access-token: "true"
+  skip-provider-button: "true"
+  cookie-secure: "false"
+  cookie-samesite: lax
+  cookie-expire: 1h
+  whitelist-domain: protected.localhost
+
+extraEnv:
+  - name: OAUTH2_PROXY_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: playground-secrets
+        key: OAUTH2_PROXY_CLIENT_SECRET
+  - name: OAUTH2_PROXY_COOKIE_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: playground-secrets
+        key: OAUTH2_PROXY_COOKIE_SECRET
+
+service:
+  type: ClusterIP
+  portNumber: 80
+
+serviceAccount:
+  enabled: true
+  automountServiceAccountToken: false
+
+# The upstream image runs as uid 65532 with a writable-root expectation for
+# config/templates; everything it needs at runtime fits in memory/tmp.
+securityContext:
+  enabled: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

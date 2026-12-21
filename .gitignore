@@ -17,7 +17,7 @@ frontend/.vite/
 
 # Generated local demo secrets (make secrets)
 k8s/secrets/
-# Cached upstream manifests (ingress-nginx)
+# Cached pinned Helm chart archives (ingress-nginx, keycloakx, oauth2-proxy)
 .cache/
 
 # OS / editor noise

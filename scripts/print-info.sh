@@ -37,6 +37,6 @@ Keycloak master admin console
   username: admin
   password: ${KEYCLOAK_ADMIN_PASSWORD}
 
-Tip: `make logs SVC=central-api` (or service-a, service-b, service-c, keycloak,
-frontend, oauth2-proxy, whoami, postgres) follows a component's logs.
+Tip: make logs SVC=central-api (or keycloak, postgres, frontend, oauth2-proxy,
+whoami, service-a, service-b, service-c) follows a component's logs.
 EOF

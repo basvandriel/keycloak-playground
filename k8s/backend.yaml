@@ -42,7 +42,7 @@ spec:
             - name: KEYCLOAK_AUDIENCE
               value: central-api
             - name: KEYCLOAK_JWKS_URI
-              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+              value: http://keycloak-http.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
             - name: KEYCLOAK_ALLOWED_AZP
               value: frontend
             - name: CENTRAL_API_SERVICE_A_URL
@@ -123,7 +123,7 @@ spec:
             - name: KEYCLOAK_AUDIENCE
               value: service-a
             - name: KEYCLOAK_JWKS_URI
-              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+              value: http://keycloak-http.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
             - name: KEYCLOAK_ALLOWED_AZP
               value: frontend
           readinessProbe:
@@ -196,7 +196,7 @@ spec:
             - name: KEYCLOAK_AUDIENCE
               value: service-b
             - name: KEYCLOAK_JWKS_URI
-              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+              value: http://keycloak-http.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
             - name: KEYCLOAK_ALLOWED_AZP
               value: frontend
           readinessProbe:
@@ -269,7 +269,7 @@ spec:
             - name: KEYCLOAK_AUDIENCE
               value: service-c
             - name: KEYCLOAK_JWKS_URI
-              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+              value: http://keycloak-http.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
             - name: KEYCLOAK_ALLOWED_AZP
               value: frontend
           readinessProbe:

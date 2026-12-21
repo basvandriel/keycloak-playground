@@ -1,0 +1,155 @@
+# Helm values for Keycloak, installed with the codecentric/keycloakx chart
+# (chart version pinned in scripts/deploy.sh; image tag pinned below).
+#
+# The realm is imported in production mode (`start --import-realm`) from the
+# `keycloak-realm` ConfigMap created by Kustomize from k8s/realm-playground.json.
+# ${VAR} placeholders in that file are resolved from the environment; the
+# matching values come from the `playground-secrets` Secret.
+fullnameOverride: keycloak
+
+image:
+  repository: quay.io/keycloak/keycloak
+  tag: "26.8.4"
+  pullPolicy: IfNotPresent
+
+replicas: 1
+# Keycloak is a single node backed by PostgreSQL; rolling two pods at once
+# would briefly run two cache managers against the same realm.
+updateStrategy: RollingUpdate
+
+args:
+  - start
+  - --import-realm
+
+http:
+  # Serve the realm at /realms/playground (the chart defaults to /auth/realms/...).
+  relativePath: "/"
+  # Health endpoints live at /health/{started,ready,live} on the management port.
+  managementRelativePath: "/"
+
+database:
+  vendor: postgres
+  hostname: postgres
+  port: 5432
+  database: keycloak
+  username: keycloak
+  # Password comes from the Secret generated from k8s/secrets/playground.env.
+  existingSecret: playground-secrets
+  existingSecretKey: POSTGRES_PASSWORD
+
+cache:
+  stack: default
+
+proxy:
+  enabled: true
+  mode: forwarded
+  http:
+    enabled: true
+
+health:
+  enabled: true
+
+metrics:
+  enabled: false
+
+extraEnv:
+  # Public issuer: tokens carry iss=http://keycloak.localhost/realms/playground
+  # and the admin console/account pages redirect to this host.
+  - name: KC_HOSTNAME
+    value: http://keycloak.localhost
+  - name: KC_BOOTSTRAP_ADMIN_USERNAME
+    value: admin
+  - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: playground-secrets
+        key: KEYCLOAK_ADMIN_PASSWORD
+  # Substituted into realm-playground.json during the realm import.
+  - name: OAUTH2_PROXY_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: playground-secrets
+        key: OAUTH2_PROXY_CLIENT_SECRET
+  - name: DEMO_USER_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: playground-secrets
+        key: DEMO_USER_PASSWORD
+
+extraVolumes: |
+  - name: realm-import
+    configMap:
+      name: keycloak-realm
+      items:
+        - key: realm-playground.json
+          path: realm-playground.json
+  - name: tmp
+    emptyDir: {}
+
+extraVolumeMounts: |
+  - name: realm-import
+    mountPath: /opt/keycloak/data/import
+    readOnly: true
+  - name: tmp
+    mountPath: /tmp
+
+podSecurityContext:
+  fsGroup: 1000
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+# The Keycloak image runs as uid 1000. `start` auto-builds the optimized server
+# into /opt/keycloak/lib/quarkus on first boot, so the root filesystem stays
+# writable; capabilities are dropped and privilege escalation is blocked.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  capabilities:
+    drop:
+      - ALL
+
+# First boot builds the optimized server (~25s) and imports the realm, so give
+# the startup probe a generous five-minute window.
+startupProbe: |
+  httpGet:
+    path: /health/started
+    port: http-internal
+  periodSeconds: 2
+  timeoutSeconds: 2
+  failureThreshold: 60
+
+readinessProbe: |
+  httpGet:
+    path: /health/ready
+    port: http-internal
+  periodSeconds: 5
+  timeoutSeconds: 3
+
+livenessProbe: |
+  httpGet:
+    path: /health/live
+    port: http-internal
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 6
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+service:
+  type: ClusterIP
+  httpPort: 80
+
+serviceAccount:
+  create: true
+  automountServiceAccountToken: false

@@ -2,17 +2,26 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: keycloak-playground
 
+# Custom workloads and configuration. Third-party components come from Helm
+# charts (see scripts/deploy.sh):
+#   - Keycloak      -> codecentric/keycloakx        (k8s/helm/keycloak-values.yaml)
+#   - oauth2-proxy  -> oauth2-proxy/oauth2-proxy    (k8s/helm/oauth2-proxy-values.yaml)
+#   - ingress-nginx -> ingress-nginx/ingress-nginx  (scripts/ensure-ingress.sh)
+# PostgreSQL stays a plain StatefulSet so it runs the official postgres image on
+# the Docker Desktop local-path provisioner (see k8s/postgres.yaml).
 resources:
   - namespace.yaml
   - postgres.yaml
-  - keycloak.yaml
+  - whoami.yaml
   - backend.yaml
   - frontend.yaml
-  - oauth2-proxy.yaml
   - ingress.yaml
 
-# Generated ConfigMaps and the Secret keep stable names so Deployments can
-# reference them directly. Re-run `make deploy` (and restart pods) after edits.
+# Generated ConfigMaps and the Secret keep stable names so the Helm values and
+# Deployments can reference them directly. ConfigMap changes are not picked up
+# by running pods: after editing realm-playground.json or config.json, re-run
+# `make deploy` and restart the consumers (`kubectl -n keycloak-playground
+# rollout restart statefulset/keycloak deployment/frontend`).
 configMapGenerator:
   - name: keycloak-realm
     files:
