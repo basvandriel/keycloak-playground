@@ -1,0 +1,98 @@
+# All hostnames are under *.localhost, which browsers resolve to loopback
+# without any /etc/hosts changes. ingress-nginx publishes port 80 on localhost
+# through Docker Desktop's load balancer.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+  annotations:
+    # Keycloak responses carry large cookies/headers; nginx's default 4k/8k
+    # buffers can otherwise cause "upstream sent too big header" errors.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    nginx.ingress.kubernetes.io/proxy-buffers-number: "8"
+    nginx.ingress.kubernetes.io/proxy-busy-buffers-size: "32k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: keycloak.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: app.localhost
+      http:
+        paths:
+          # Browser -> central API. The SPA calls /api/me and /api/services/{a|b|c}.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: central-api
+                port:
+                  number: 8000
+          # Browser -> React SPA served by nginx.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+---
+# oauth2-proxy endpoints used by the protected route:
+#   /oauth2/start, /oauth2/auth, /oauth2/callback
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: protected-oauth2
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: protected.localhost
+      http:
+        paths:
+          - path: /oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: oauth2-proxy
+                port:
+                  number: 80
+---
+# The protected route itself. ingress-nginx calls oauth2-proxy's /oauth2/auth
+# subrequest before forwarding to whoami; unauthenticated browser requests are
+# redirected to /oauth2/start, which sends them through Keycloak.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: protected-whoami
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: "http://oauth2-proxy.keycloak-playground.svc.cluster.local/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "http://protected.localhost/oauth2/start?rd=$escaped_request_uri"
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Preferred-Username,X-Auth-Request-Groups,X-Auth-Request-Access-Token"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: protected.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80

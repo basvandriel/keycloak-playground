@@ -1,0 +1,363 @@
+# Four separate FastAPI applications built from one shared image:
+# central-api (public API) and service-a / service-b / service-c (role-protected
+# microservices). Every pod validates Keycloak access tokens itself, fetching
+# the realm JWKS over the in-cluster Keycloak Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: central-api
+  labels:
+    app.kubernetes.io/name: central-api
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: central-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: central-api
+        app.kubernetes.io/part-of: keycloak-playground
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: keycloak-playground-api:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "backend.central_api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: KEYCLOAK_ISSUER
+              value: http://keycloak.localhost/realms/playground
+            - name: KEYCLOAK_AUDIENCE
+              value: central-api
+            - name: KEYCLOAK_JWKS_URI
+              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+            - name: KEYCLOAK_ALLOWED_AZP
+              value: frontend
+            - name: CENTRAL_API_SERVICE_A_URL
+              value: http://service-a:8000
+            - name: CENTRAL_API_SERVICE_B_URL
+              value: http://service-b:8000
+            - name: CENTRAL_API_SERVICE_C_URL
+              value: http://service-c:8000
+            - name: CENTRAL_API_DOWNSTREAM_TIMEOUT_SECONDS
+              value: "5"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-a
+  labels:
+    app.kubernetes.io/name: service-a
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: service-a
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: service-a
+        app.kubernetes.io/part-of: keycloak-playground
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: keycloak-playground-api:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "backend.service_a:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: KEYCLOAK_ISSUER
+              value: http://keycloak.localhost/realms/playground
+            - name: KEYCLOAK_AUDIENCE
+              value: service-a
+            - name: KEYCLOAK_JWKS_URI
+              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+            - name: KEYCLOAK_ALLOWED_AZP
+              value: frontend
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-b
+  labels:
+    app.kubernetes.io/name: service-b
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: service-b
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: service-b
+        app.kubernetes.io/part-of: keycloak-playground
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: keycloak-playground-api:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "backend.service_b:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: KEYCLOAK_ISSUER
+              value: http://keycloak.localhost/realms/playground
+            - name: KEYCLOAK_AUDIENCE
+              value: service-b
+            - name: KEYCLOAK_JWKS_URI
+              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+            - name: KEYCLOAK_ALLOWED_AZP
+              value: frontend
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-c
+  labels:
+    app.kubernetes.io/name: service-c
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: service-c
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: service-c
+        app.kubernetes.io/part-of: keycloak-playground
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: keycloak-playground-api:local
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "backend.service_c:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: KEYCLOAK_ISSUER
+              value: http://keycloak.localhost/realms/playground
+            - name: KEYCLOAK_AUDIENCE
+              value: service-c
+            - name: KEYCLOAK_JWKS_URI
+              value: http://keycloak.keycloak-playground.svc.cluster.local/realms/playground/protocol/openid-connect/certs
+            - name: KEYCLOAK_ALLOWED_AZP
+              value: frontend
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: central-api
+  labels:
+    app.kubernetes.io/name: central-api
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  selector:
+    app.kubernetes.io/name: central-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-a
+  labels:
+    app.kubernetes.io/name: service-a
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  selector:
+    app.kubernetes.io/name: service-a
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-b
+  labels:
+    app.kubernetes.io/name: service-b
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  selector:
+    app.kubernetes.io/name: service-b
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-c
+  labels:
+    app.kubernetes.io/name: service-c
+    app.kubernetes.io/part-of: keycloak-playground
+spec:
+  selector:
+    app.kubernetes.io/name: service-c
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

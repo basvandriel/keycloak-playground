@@ -1,0 +1,27 @@
+# Local Python environment
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / frontend build and test output
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.vite/
+
+# Generated local demo secrets (make secrets)
+k8s/secrets/
+# Cached upstream manifests (ingress-nginx)
+.cache/
+
+# OS / editor noise
+.DS_Store
+*.swp
+.idea/
+.vscode/

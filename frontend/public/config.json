@@ -1,0 +1,7 @@
+{
+  "authority": "http://localhost:8080/realms/playground",
+  "clientId": "frontend",
+  "apiBaseUrl": "/api",
+  "protectedUrl": "http://protected.localhost/",
+  "scope": "openid profile email"
+}
