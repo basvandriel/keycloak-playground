@@ -103,6 +103,8 @@ The admin console logs you into the `master` realm. The playground realm is **pl
 3. **Microservices (`GET /api/services/{a|b|c}`).** `central-api` forwards the *same* access token to `service-a` (`/orders`), `service-b` (`/inventory`) or `service-c` (`/invoices`). Each microservice independently verifies the token (issuer, audience and its own required realm role). The caller's token is never exchanged or elevated.
 4. **oauth2-proxy.** `protected.localhost` goes through ingress-nginx external auth (`auth-url` → `oauth2-proxy /oauth2/auth`). Without a session, ingress redirects to `/oauth2/start`, oauth2-proxy performs its own Authorization Code + PKCE (S256) flow with confidential client `oauth2-proxy`, and after the callback ingress injects `X-Auth-Request-*` headers before proxying to `whoami`. Because the SPA already signed into the same Keycloak realm, the Keycloak SSO session is reused: no second password prompt. Signing out of the SPA ends the Keycloak session.
 
+For a code-level walkthrough of how the central API extracts, validates and forwards `user.access_token`, see [docs/token-flow.md](docs/token-flow.md).
+
 ### Token validation
 
 Every FastAPI service uses the shared verifier in `backend/auth.py`:
