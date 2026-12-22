@@ -16,6 +16,7 @@ resources:
   - backend.yaml
   - frontend.yaml
   - ingress.yaml
+  - keycloak-config.yaml
 
 # Generated ConfigMaps and the Secret keep stable names so the Helm values and
 # Deployments can reference them directly. ConfigMap changes are not picked up

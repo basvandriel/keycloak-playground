@@ -5,6 +5,7 @@ SHELL := /usr/bin/env bash
 NAMESPACE ?= keycloak-playground
 BACKEND_IMAGE ?= keycloak-playground-api:local
 FRONTEND_IMAGE ?= keycloak-playground-frontend:local
+KEYCLOAK_IMAGE ?= keycloak-playground-keycloak:local
 KUBECTL ?= kubectl
 DOCKER ?= docker
 HELM ?= helm
@@ -20,8 +21,8 @@ OAUTH2_PROXY_CHART_VERSION ?= 10.7.4
 # Component whose logs `make logs` follows (keycloak, central-api, service-a, ...).
 SVC ?= keycloak
 
-.PHONY: help up secrets ingress build build-backend build-frontend load deploy creds \
-	status logs test test-backend test-frontend e2e down clean uninstall-ingress
+.PHONY: help up secrets ingress build build-backend build-frontend build-keycloak load deploy creds \
+	status logs test test-backend test-frontend lint validate e2e down clean uninstall-ingress
 
 help:
 	@echo "Keycloak Playground (Kubernetes + Keycloak + FastAPI + React)"
@@ -34,14 +35,17 @@ help:
 	@echo "  build              Build the backend and frontend Docker images"
 	@echo "  build-backend      Build $(BACKEND_IMAGE) (central API + 3 microservices)"
 	@echo "  build-frontend     Build $(FRONTEND_IMAGE) (React SPA behind nginx)"
+	@echo "  build-keycloak     Build $(KEYCLOAK_IMAGE) (optimized Keycloak 26.8.4 with PostgreSQL)"
 	@echo "  load               Import the locally built images into Docker Desktop's Kubernetes node"
 	@echo "  deploy             Kustomize base + Helm charts (Keycloak, oauth2-proxy); wait for rollouts"
 	@echo "  creds              Print URLs and generated demo credentials"
 	@echo "  status             Show pods, services, workloads, ingresses and Helm releases"
 	@echo "  logs               Follow logs: make logs SVC=central-api (default: keycloak)"
-	@echo "  test               Run backend pytest + ruff and frontend unit tests + typecheck"
+	@echo "  test               Run backend pytest + ruff and frontend ESLint/typecheck/Vitest/build"
 	@echo "  test-backend       Run backend tests and linters with uv"
-	@echo "  test-frontend      Run frontend Vitest tests and TypeScript typecheck"
+	@echo "  test-frontend      Run frontend ESLint, typecheck, Vitest and build"
+	@echo "  lint               Run all linters (backend ruff, frontend ESLint, shellcheck, actionlint)"
+	@echo "  validate           Validate Kubernetes manifests (kustomize build, helm template)"
 	@echo "  e2e                Run Playwright end-to-end tests against the deployed cluster"
 	@echo "  down               Delete the $(NAMESPACE) namespace (including database data)"
 	@echo "  clean              down + remove generated secrets, cached charts and local build/test output"
@@ -64,8 +68,11 @@ build-backend:
 build-frontend:
 	$(DOCKER) build --tag $(FRONTEND_IMAGE) frontend
 
+build-keycloak:
+	$(DOCKER) build --tag $(KEYCLOAK_IMAGE) --file Dockerfile.keycloak .
+
 load:
-	@BACKEND_IMAGE="$(BACKEND_IMAGE)" FRONTEND_IMAGE="$(FRONTEND_IMAGE)" KUBECTL="$(KUBECTL)" DOCKER="$(DOCKER)" ./scripts/load-images.sh
+	@BACKEND_IMAGE="$(BACKEND_IMAGE)" FRONTEND_IMAGE="$(FRONTEND_IMAGE)" KEYCLOAK_IMAGE="$(KEYCLOAK_IMAGE)" KUBECTL="$(KUBECTL)" DOCKER="$(DOCKER)" ./scripts/load-images.sh
 
 # `load` requires the images to exist, so `make deploy` on its own fails with a
 # clear message instead of leaving pods in ImagePullBackOff.
@@ -95,7 +102,19 @@ test-backend:
 	uv run ruff format --check .
 
 test-frontend:
-	cd frontend && npm run typecheck && npm test
+	cd frontend && npm run lint && npm run typecheck && npm test
+
+lint:
+	cd frontend && npm run lint
+	uv run ruff check .
+	uv run ruff format --check .
+
+validate:
+	kustomize build k8s >/dev/null && echo "kustomize: OK"
+	helm template keycloak .cache/charts/keycloakx-$(KEYCLOAK_CHART_VERSION).tgz \
+	  --namespace $(NAMESPACE) --values k8s/helm/keycloak-values.yaml >/dev/null && echo "helm keycloak: OK"
+	helm template oauth2-proxy .cache/charts/oauth2-proxy-$(OAUTH2_PROXY_CHART_VERSION).tgz \
+	  --namespace $(NAMESPACE) --values k8s/helm/oauth2-proxy-values.yaml >/dev/null && echo "helm oauth2-proxy: OK"
 
 e2e:
 	cd frontend && npm run test:e2e

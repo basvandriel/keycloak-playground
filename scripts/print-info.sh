@@ -37,6 +37,16 @@ Keycloak master admin console
   username: admin
   password: ${KEYCLOAK_ADMIN_PASSWORD}
 
+GitHub login
+------------
+$(if [[ "${GITHUB_LOGIN_ENABLED:-false}" == "true" && -n "${GITHUB_CLIENT_ID:-}" ]]; then
+  echo "  Enabled (GitHub OAuth app configured)"
+  echo "  Callback URL: http://keycloak.localhost/realms/playground/broker/github/endpoint"
+else
+  echo "  Disabled (set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET to enable)"
+  echo "  See README.md #github-login for setup instructions"
+fi)
+
 Tip: make logs SVC=central-api (or keycloak, postgres, frontend, oauth2-proxy,
 whoami, service-a, service-b, service-c) follows a component's logs.
 EOF

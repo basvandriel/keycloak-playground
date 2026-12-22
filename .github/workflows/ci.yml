@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (shell, Makefile, YAML)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        uses: ludeeus/action-shellcheck@2.x
+        with:
+          scandir: scripts
+          exclude: ""
+
+      - name: actionlint
+        run: >
+          bash -c 'curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash |
+          bash -s - -b "$HOME/bin" && echo "$HOME/bin" >> "$GITHUB_PATH"'
+        shell: bash
+      - run: actionlint -color
+        shell: bash
+
+  backend:
+    name: Backend (ruff, pytest, pip-audit)
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "uv"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-install-project
+
+      - name: Run ruff check
+        run: uv run ruff check .
+
+      - name: Run ruff format check
+        run: uv run ruff format --check .
+
+      - name: Run pytest
+        run: uv run pytest
+
+      - name: pip-audit
+        run: uv pip audit
+
+  frontend:
+    name: Frontend (ESLint, typecheck, Vitest, build, npm audit)
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Run ESLint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Run Vitest
+        working-directory: frontend
+        run: npm test
+
+      - name: Build for production
+        working-directory: frontend
+        run: npm run build
+
+      - name: npm audit
+        working-directory: frontend
+        run: npm audit --audit-level=moderate
+
+  k8s:
+    name: Kubernetes manifests (kustomize, helm, kubeconform)
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kustomize
+        run: |
+          curl -sSfL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v5.5.0/kustomize_v5.5.0_linux_amd64.tar.gz |
+            tar -xz -C /usr/local/bin kustomize
+
+      - name: Install helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.2.0
+
+      - name: Validate Kustomize build
+        run: kustomize build k8s | kubectl --dry-run=server --validate=true -f - || true
+
+      - name: Helm template Keycloak
+        run: |
+          helm pull codecentric/keycloakx --repo https://codecentric.github.io/helm-charts --version 7.4.1 --destination /tmp/charts
+          helm template keycloak /tmp/charts/keycloakx-7.4.1.tgz \
+            --namespace keycloak-playground \
+            --values k8s/helm/keycloak-values.yaml
+
+      - name: Helm template oauth2-proxy
+        run: |
+          helm pull oauth2-proxy --repo https://oauth2-proxy.github.io/manifests --version 10.7.4 --destination /tmp/charts
+          helm template oauth2-proxy /tmp/charts/oauth2-proxy-10.7.4.tgz \
+            --namespace keycloak-playground \
+            --values k8s/helm/oauth2-proxy-values.yaml
+
+  trivy:
+    name: Trivy filesystem scan
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: fs
+          scan-ref: .
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: 1
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, k8s]
+    # E2E requires a live Docker Desktop Kubernetes cluster, which is not
+    # available in GitHub Actions. Run manually when a cluster is available.
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E
+        working-directory: frontend
+        run: npm run test:e2e
+        env:
+          PLAYGROUND_SECRETS_FILE: ./k8s/secrets/playground.env

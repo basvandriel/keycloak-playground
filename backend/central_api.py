@@ -19,10 +19,13 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import AccessTokenVerifier, AuthenticatedUser, KeycloakSettings, require_access
 from .config import CentralApiSettings
+from .metrics import add_request_id_middleware, make_metrics, metrics_response
 
 logger = logging.getLogger(__name__)
 
 SERVICE_NAME = "central-api"
+
+METRICS = make_metrics(SERVICE_NAME)
 
 
 class ServiceKey(StrEnum):
@@ -110,6 +113,12 @@ def create_app(
         lifespan=lifespan,
     )
 
+    add_request_id_middleware(app, metrics=METRICS, service_name=SERVICE_NAME)
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics() -> Any:
+        return metrics_response(METRICS.registry)
+
     require_authenticated = require_access(verifier=token_verifier)
 
     @app.get("/healthz", include_in_schema=False)
@@ -142,6 +151,7 @@ def create_app(
         target = TARGETS[service_key]
         url = f"{api_settings.service_url(target.service)}{target.path}"
         client: httpx.AsyncClient = request.app.state.http_client
+        request_id = getattr(request.state, "request_id", None)
 
         try:
             response = await client.get(
@@ -149,20 +159,25 @@ def create_app(
                 headers={
                     "Authorization": f"Bearer {user.access_token}",
                     "Accept": "application/json",
+                    **({"X-Request-ID": request_id} if request_id else {}),
                 },
             )
         except httpx.TimeoutException as exc:
             logger.warning("%s timed out for user %s", target.service, user.username)
+            METRICS.downstream_call(target.service, 504)
             raise HTTPException(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
                 detail=f"{target.service} did not respond in time",
             ) from exc
         except httpx.HTTPError as exc:
             logger.warning("%s unreachable: %s", target.service, exc)
+            METRICS.downstream_call(target.service, 0)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"{target.service} is unreachable",
             ) from exc
+
+        METRICS.downstream_call(target.service, response.status_code)
 
         if response.status_code == status.HTTP_200_OK:
             try:

@@ -25,3 +25,5 @@ k8s/secrets/
 *.swp
 .idea/
 .vscode/
+
+.env

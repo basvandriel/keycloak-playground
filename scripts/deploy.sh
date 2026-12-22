@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the playground:
 #   1. Kustomize base: namespace, Secret, realm/frontend ConfigMaps, PostgreSQL,
-#      central API + 3 microservices, frontend, and Ingress resources.
+#      central API + 3 microservices, frontend, keycloak-config Job, Ingress.
 #   2. Helm: Keycloak (codecentric/keycloakx) and oauth2-proxy
 #      (oauth2-proxy/oauth2-proxy), pinned by chart version into .cache/charts.
 # Charts are downloaded as .tgz files and installed directly, so no global Helm
@@ -29,6 +29,13 @@ if [[ ! -f "${ROOT}/k8s/secrets/playground.env" ]]; then
   exit 1
 fi
 
+# Source the env file so GITHUB_* variables are available for the warning below.
+# shellcheck disable=SC1090
+set -a
+# shellcheck disable=SC1091
+. "${ROOT}/k8s/secrets/playground.env"
+set +a
+
 mkdir -p "${CHART_DIR}"
 
 # fetch_chart <chart> <version> <repo-url>
@@ -46,15 +53,26 @@ fetch_chart() {
 keycloak_chart="$(fetch_chart keycloakx "${KEYCLOAK_CHART_VERSION}" https://codecentric.github.io/helm-charts)"
 oauth2_proxy_chart="$(fetch_chart oauth2-proxy "${OAUTH2_PROXY_CHART_VERSION}" https://oauth2-proxy.github.io/manifests)"
 
-echo "==> Applying Kustomize base (namespace, secrets, ConfigMaps, PostgreSQL, backend, frontend, ingress)"
+echo "==> Applying Kustomize base (namespace, secrets, ConfigMaps, PostgreSQL, backend, frontend, keycloak-config, ingress)"
 "${KUBECTL}" apply -k "${ROOT}/k8s"
 
 echo "==> Waiting for PostgreSQL"
 "${KUBECTL}" -n "${NAMESPACE}" rollout status statefulset/postgres --timeout=180s
 
+# Warn if GitHub credentials are missing - the realm imports fine (Keycloak
+# accepts empty clientId/clientSecret) but GitHub login will not work until
+# real values are provided.
+if [[ -z "${GITHUB_CLIENT_ID:-}" || -z "${GITHUB_CLIENT_SECRET:-}" ]]; then
+  echo
+  echo "WARNING: GITHUB_CLIENT_ID or GITHUB_CLIENT_SECRET is not set."
+  echo "         GitHub login will be unavailable until you provide them."
+  echo "         See README.md #github-login for setup instructions."
+  echo
+fi
+
 # ConfigMap keycloak-realm and Secret playground-secrets come from the Kustomize
 # apply above, so Helm does not need to manage them.
-echo "==> Deploying Keycloak (Helm chart keycloakx ${KEYCLOAK_CHART_VERSION}, image quay.io/keycloak/keycloak:26.8.4)"
+echo "==> Deploying Keycloak (Helm chart keycloakx ${KEYCLOAK_CHART_VERSION}, image keycloak-playground-keycloak:local)"
 "${HELM}" upgrade --install keycloak "${keycloak_chart}" \
   --namespace "${NAMESPACE}" \
   --values "${ROOT}/k8s/helm/keycloak-values.yaml"
@@ -64,9 +82,16 @@ echo "==> Deploying oauth2-proxy (Helm chart oauth2-proxy ${OAUTH2_PROXY_CHART_V
   --namespace "${NAMESPACE}" \
   --values "${ROOT}/k8s/helm/oauth2-proxy-values.yaml"
 
-echo "==> Waiting for rollouts"
+echo "==> Waiting for Keycloak to be ready before reconciling the realm"
+"${KUBECTL}" -n "${NAMESPACE}" rollout status statefulset/keycloak --timeout=600s
+
+echo "==> Reconciling the Keycloak realm with keycloak-config-cli"
+"${KUBECTL}" -n "${NAMESPACE}" delete job keycloak-config --ignore-not-found --wait=false
+"${KUBECTL}" -n "${NAMESPACE}" apply -f "${ROOT}/k8s/keycloak-config.yaml"
+"${KUBECTL}" -n "${NAMESPACE}" wait --for=condition=complete job/keycloak-config --timeout=300s
+
+echo "==> Waiting for remaining rollouts"
 for target in \
-  statefulset/keycloak \
   deployment/central-api \
   deployment/service-a \
   deployment/service-b \
@@ -76,3 +101,5 @@ for target in \
   deployment/whoami; do
   "${KUBECTL}" -n "${NAMESPACE}" rollout status "${target}" --timeout=240s
 done
+
+echo "==> Deployment complete"

@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI
 from starlette.concurrency import run_in_threadpool
@@ -13,6 +13,7 @@ from .auth import (
     KeycloakSettings,
     require_access,
 )
+from .metrics import add_request_id_middleware, make_metrics, metrics_response
 
 
 def create_resource_app(
@@ -33,6 +34,8 @@ def create_resource_app(
     settings = KeycloakSettings(audience=service_name)
     token_verifier = verifier or AccessTokenVerifier.from_settings(settings)
 
+    metrics = make_metrics(service_name)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await run_in_threadpool(token_verifier.warm_up)
@@ -46,6 +49,12 @@ def create_resource_app(
         ),
         lifespan=lifespan,
     )
+
+    add_request_id_middleware(application, metrics=metrics, service_name=service_name)
+
+    @application.get("/metrics", include_in_schema=False)
+    async def metrics() -> Any:
+        return metrics_response(metrics.registry)
 
     require_service_role = require_access(verifier=token_verifier, roles=[required_role])
 

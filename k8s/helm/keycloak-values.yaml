@@ -1,15 +1,17 @@
 # Helm values for Keycloak, installed with the codecentric/keycloakx chart
-# (chart version pinned in scripts/deploy.sh; image tag pinned below).
+# (chart version pinned in scripts/deploy.sh; the image is built locally from
+# Dockerfile.keycloak and imported into the Kubernetes node by `make load`).
 #
-# The realm is imported in production mode (`start --import-realm`) from the
-# `keycloak-realm` ConfigMap created by Kustomize from k8s/realm-playground.json.
-# ${VAR} placeholders in that file are resolved from the environment; the
-# matching values come from the `playground-secrets` Secret.
+# The optimized Keycloak image is built once with `kc.sh build` (PostgreSQL,
+# health + metrics enabled). The realm itself is reconciled by the
+# `keycloak-config` Job (k8s/keycloak-config.yaml, run by scripts/deploy.sh)
+# using keycloak-config-cli, so realm changes never require `--import-realm`
+# or wiping PostgreSQL.
 fullnameOverride: keycloak
 
 image:
-  repository: quay.io/keycloak/keycloak
-  tag: "26.8.4"
+  repository: keycloak-playground-keycloak
+  tag: "local"
   pullPolicy: IfNotPresent
 
 replicas: 1
@@ -19,12 +21,12 @@ updateStrategy: RollingUpdate
 
 args:
   - start
-  - --import-realm
+  - --optimized
 
 http:
   # Serve the realm at /realms/playground (the chart defaults to /auth/realms/...).
   relativePath: "/"
-  # Health endpoints live at /health/{started,ready,live} on the management port.
+  # Health and metrics endpoints live at /health/* and /metrics on port 9000.
   managementRelativePath: "/"
 
 database:
@@ -49,8 +51,9 @@ proxy:
 health:
   enabled: true
 
+# Expose Prometheus metrics on the management port (http://keycloak-http:9000/metrics).
 metrics:
-  enabled: false
+  enabled: true
 
 extraEnv:
   # Public issuer: tokens carry iss=http://keycloak.localhost/realms/playground
@@ -64,34 +67,39 @@ extraEnv:
       secretKeyRef:
         name: playground-secrets
         key: KEYCLOAK_ADMIN_PASSWORD
-  # Substituted into realm-playground.json during the realm import.
-  - name: OAUTH2_PROXY_CLIENT_SECRET
+  # GitHub OAuth credentials for the GitHub social identity provider.
+  # These are optional: when unset, Keycloak accepts empty clientId/clientSecret
+  # and the GitHub login button is simply disabled on the login page.
+  - name: GITHUB_CLIENT_ID
     valueFrom:
       secretKeyRef:
         name: playground-secrets
-        key: OAUTH2_PROXY_CLIENT_SECRET
-  - name: DEMO_USER_PASSWORD
+        key: GITHUB_CLIENT_ID
+        optional: true
+  - name: GITHUB_CLIENT_SECRET
     valueFrom:
       secretKeyRef:
         name: playground-secrets
-        key: DEMO_USER_PASSWORD
+        key: GITHUB_CLIENT_SECRET
+        optional: true
+  - name: GITHUB_LOGIN_ENABLED
+    valueFrom:
+      secretKeyRef:
+        name: playground-secrets
+        key: GITHUB_LOGIN_ENABLED
+        optional: true
 
 extraVolumes: |
-  - name: realm-import
-    configMap:
-      name: keycloak-realm
-      items:
-        - key: realm-playground.json
-          path: realm-playground.json
   - name: tmp
+    emptyDir: {}
+  - name: keycloak-data
     emptyDir: {}
 
 extraVolumeMounts: |
-  - name: realm-import
-    mountPath: /opt/keycloak/data/import
-    readOnly: true
   - name: tmp
     mountPath: /tmp
+  - name: keycloak-data
+    mountPath: /opt/keycloak/data
 
 podSecurityContext:
   fsGroup: 1000
@@ -101,12 +109,11 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
-# The Keycloak image runs as uid 1000. `start` auto-builds the optimized server
-# into /opt/keycloak/lib/quarkus on first boot, so the root filesystem stays
-# writable; capabilities are dropped and privilege escalation is blocked.
+# The optimized image already contains the Quarkus build, so the root
+# filesystem stays read-only; /tmp and /opt/keycloak/data are writable emptyDirs.
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   runAsNonRoot: true
   runAsUser: 1000
   runAsGroup: 1000
@@ -114,8 +121,8 @@ securityContext:
     drop:
       - ALL
 
-# First boot builds the optimized server (~25s) and imports the realm, so give
-# the startup probe a generous five-minute window.
+# First boot runs the database schema migration, so give the startup probe a
+# generous two-minute window.
 startupProbe: |
   httpGet:
     path: /health/started
@@ -149,6 +156,10 @@ resources:
 service:
   type: ClusterIP
   httpPort: 80
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/path: /metrics
+    prometheus.io/port: "9000"
 
 serviceAccount:
   create: true

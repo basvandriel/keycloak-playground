@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# Optimized Keycloak image for the playground.
+#
+# Builds quay.io/keycloak/keycloak:26.8.4 with `kc.sh build --db postgres` so the
+# Quarkus server is pre-compiled and first boot is fast. Runs `start --optimized`
+# in production mode backed by the in-cluster PostgreSQL.
+#
+# Built with: docker build -t keycloak-playground-keycloak:local -f Dockerfile.keycloak .
+# Loaded into Docker Desktop's Kubernetes node by `make load` (via scripts/load-images.sh,
+# which currently only loads backend/frontend - extend it if you rebuild this image).
+FROM quay.io/keycloak/keycloak:26.8.4
+
+# Pre-build the Quarkus server for PostgreSQL so `start --optimized` boots quickly.
+# Build-time flags must match the runtime env vars set in k8s/helm/keycloak-values.yaml
+# (KC_HTTP_RELATIVE_PATH, KC_HEALTH_ENABLED, KC_HTTP_MANAGEMENT_RELATIVE_PATH,
+# KC_METRICS_ENABLED) because --optimized ignores runtime overrides for these.
+RUN /opt/keycloak/bin/kc.sh build --db postgres \
+    --http-relative-path="/" \
+    --health-enabled=true \
+    --http-management-relative-path="/" \
+    --metrics-enabled=true
+
+# Health and metrics are enabled via Helm values (KC_HEALTH_ENABLED, KC_METRICS_ENABLED).
+# The management endpoints live on port 9000 (/health/*, /metrics).
+
+# /tmp and /opt/keycloak/data are writable emptyDirs mounted by the Helm values.
+WORKDIR /opt/keycloak
+
+# Non-root user (uid 1000) matches the keycloak-values securityContext.
+USER 1000
+
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]

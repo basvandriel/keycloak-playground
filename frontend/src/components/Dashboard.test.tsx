@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { render } from '@testing-library/react';
+import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse, ServicePayload } from '../api';

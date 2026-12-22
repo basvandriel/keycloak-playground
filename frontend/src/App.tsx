@@ -47,6 +47,11 @@ export function App({ config }: { config: AppConfig }) {
         onSignIn={() => {
           void auth.signinRedirect();
         }}
+        onSignInWithGitHub={() => {
+          void auth.signinRedirect({
+            extraQueryParams: { kc_idp_hint: 'github' },
+          });
+        }}
       />
     );
   }

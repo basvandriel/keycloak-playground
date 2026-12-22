@@ -11,14 +11,43 @@
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
   "editUsernameAllowed": false,
-  "bruteForceProtected": false,
-  "accessTokenLifespan": 600,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 30,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 30,
+  "maxFailureWaitSeconds": 300,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(12) and notUsername and notEmail and passwordHistory(3)",
+  "accessTokenLifespan": 300,
   "accessTokenLifespanForImplicitFlow": 900,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
   "offlineSessionIdleTimeout": 2592000,
-  "revokeRefreshToken": false,
+  "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 86400,
+  "eventsListeners": ["jboss-logging"],
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN",
+    "CODE_TO_TOKEN_ERROR",
+    "REFRESH_TOKEN",
+    "REFRESH_TOKEN_ERROR",
+    "IDENTITY_PROVIDER_FIRST_LOGIN",
+    "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_LOGIN",
+    "IDENTITY_PROVIDER_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_LINK_ACCOUNT",
+    "IDENTITY_PROVIDER_LINK_ACCOUNT_ERROR"
+  ],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
   "roles": {
     "realm": [
       {
@@ -41,6 +70,58 @@
       }
     ]
   },
+  "identityProviders": [
+    {
+      "alias": "github",
+      "displayName": "GitHub",
+      "providerId": "github",
+      "enabled": $(env:GITHUB_LOGIN_ENABLED),
+      "trustEmail": true,
+      "storeToken": false,
+      "addReadTokenRoleOnCreate": false,
+      "authenticateByDefault": false,
+      "linkOnly": false,
+      "hideOnLogin": false,
+      "config": {
+        "clientId": "$(env:GITHUB_CLIENT_ID)",
+        "clientSecret": "$(env:GITHUB_CLIENT_SECRET)",
+        "defaultScope": "user:email",
+        "githubJsonFormat": "true"
+      }
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "github-service-a-access",
+      "identityProviderAlias": "github",
+      "identityProviderMapper": "oidc-hardcoded-role-idp-mapper",
+      "config": {
+        "role": "service-a-access"
+      }
+    },
+    {
+      "name": "github-service-b-access",
+      "identityProviderAlias": "github",
+      "identityProviderMapper": "oidc-hardcoded-role-idp-mapper",
+      "config": {
+        "role": "service-b-access"
+      }
+    },
+    {
+      "name": "github-service-c-access",
+      "identityProviderAlias": "github",
+      "identityProviderMapper": "oidc-hardcoded-role-idp-mapper",
+      "config": {
+        "role": "service-c-access"
+      }
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "frontend",
+      "roles": ["service-a-access", "service-b-access", "service-c-access"]
+    }
+  ],
   "clients": [
     {
       "clientId": "frontend",
@@ -49,6 +130,7 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
+      "fullScopeAllowed": false,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -166,7 +248,8 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "${OAUTH2_PROXY_CLIENT_SECRET}",
+      "fullScopeAllowed": false,
+      "secret": "$(env:OAUTH2_PROXY_CLIENT_SECRET)",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -194,7 +277,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${DEMO_USER_PASSWORD}",
+          "value": "$(env:DEMO_USER_PASSWORD)",
           "temporary": false
         }
       ],
@@ -211,7 +294,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${DEMO_USER_PASSWORD}",
+          "value": "$(env:DEMO_USER_PASSWORD)",
           "temporary": false
         }
       ],
@@ -228,7 +311,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${DEMO_USER_PASSWORD}",
+          "value": "$(env:DEMO_USER_PASSWORD)",
           "temporary": false
         }
       ],
@@ -245,7 +328,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${DEMO_USER_PASSWORD}",
+          "value": "$(env:DEMO_USER_PASSWORD)",
           "temporary": false
         }
       ],
@@ -262,7 +345,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${DEMO_USER_PASSWORD}",
+          "value": "$(env:DEMO_USER_PASSWORD)",
           "temporary": false
         }
       ],

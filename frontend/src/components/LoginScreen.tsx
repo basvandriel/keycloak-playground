@@ -1,6 +1,11 @@
 import { BrandMark } from './icons';
 
-export function LoginScreen({ onSignIn }: { onSignIn: () => void }) {
+type LoginScreenProps = {
+  onSignIn: () => void;
+  onSignInWithGitHub: () => void;
+};
+
+export function LoginScreen({ onSignIn, onSignInWithGitHub }: LoginScreenProps) {
   return (
     <main className="login-page">
       <div className="login-shell">
@@ -18,6 +23,7 @@ export function LoginScreen({ onSignIn }: { onSignIn: () => void }) {
             <li>OIDC authorization code flow with PKCE</li>
             <li>RS256 access tokens validated against JWKS</li>
             <li>oauth2-proxy single sign-on for legacy routes</li>
+            <li>Social login: sign in with your GitHub account</li>
           </ul>
         </section>
         <section className="login-panel">
@@ -27,9 +33,14 @@ export function LoginScreen({ onSignIn }: { onSignIn: () => void }) {
             You will be redirected to the local Keycloak server. Demo accounts are listed in the
             README.
           </p>
-          <button type="button" className="button button--primary button--large" onClick={onSignIn}>
-            Sign in with Keycloak
-          </button>
+          <div className="login-buttons">
+            <button type="button" className="button button--primary button--large" onClick={onSignIn}>
+              Sign in with Keycloak
+            </button>
+            <button type="button" className="button button--outline button--large" onClick={onSignInWithGitHub}>
+              Sign in with GitHub
+            </button>
+          </div>
           <p className="login-note">Single sign-on session · Tokens stay in this browser tab</p>
         </section>
       </div>
